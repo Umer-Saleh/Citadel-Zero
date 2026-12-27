@@ -1,9 +1,9 @@
 const rateLimit = require('express-rate-limit');
+const { isIP } = require('node:net');
 const config = require('../config');
 
-// Disabled in tests so the suite can exercise auth endpoints freely.
-// Note this leaves the limiter itself untested — a dedicated test that
-// re-enables it is still needed.
+// The auth suite runs without limits. rateLimit.test.js enables them
+// separately against the in-memory store.
 const noLimit = (req, res, next) => next();
 
 /**
@@ -71,11 +71,32 @@ function buildStore(prefix) {
 
 const windowMs = config.RATE_LIMIT_WINDOW_MINUTES * 60 * 1000;
 
+// Only for a Render service reachable through Cloudflare. The deployment
+// has to enforce that boundary. A header cannot establish it on its own.
+function renderKey(req) {
+  const ip = req.get('CF-Connecting-IP');
+  // Node joins duplicate headers with commas. isIP rejects those, but
+  // accepts IPv6 zone IDs, which have no place in a public client address.
+  if (ip && !ip.includes('%') && isIP(ip)) {
+    return rateLimit.ipKeyGenerator(ip);
+  }
+
+  // Keep health checks without a client header on their own budget.
+  // The limiter runs at /api, so req.path is relative to that mount.
+  if (ip === undefined && req.method === 'GET' && req.path === '/health' &&
+      req.baseUrl === '/api') return 'render:health';
+
+  // No usable address. Keep charging the request without letting a
+  // changing proxy or a caller-supplied forwarding chain split the budget.
+  return 'render:unknown';
+}
+
 const build = (prefix, options) => config.rateLimitEnabled
   ? rateLimit({
       standardHeaders: true,
       legacyHeaders: false,
       store: buildStore(prefix),
+      ...(config.RENDER_CF_RATE_LIMIT === 'true' && { keyGenerator: renderKey }),
       ...options
     })
   : noLimit;

@@ -21,7 +21,9 @@ const schema = z.object({
   // addresses. express-rate-limit v8 refuses to start in that
   // configuration (ERR_ERL_PERMISSIVE_TRUST_PROXY) for this reason.
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).optional(),
-  PROXY_DIAGNOSTICS: z.enum(['true', 'false']).default('false'),
+  RENDER_CF_RATE_LIMIT: z.enum(['true', 'false']).default('false'),
+  RENDER: z.string().optional(),
+  RENDER_SERVICE_TYPE: z.string().optional(),
 
   // Redis-backed rate limiting. Unset means the in-memory store, so
   // local development and the test suite need no extra service.
@@ -65,7 +67,11 @@ const schema = z.object({
   // can switch itself on in a real deployment by accident.
   DEMO_MODE: z.enum(['true', 'false']).default('false'),
   DEMO_EMAIL: z.string().email().optional(),
-});
+}).refine(
+  env => env.RENDER_CF_RATE_LIMIT !== 'true' ||
+    (env.RENDER === 'true' && env.RENDER_SERVICE_TYPE === 'web'),
+  { path: ['RENDER_CF_RATE_LIMIT'], message: 'Requires a Render web service' }
+);
 
 const parsed = schema.safeParse(process.env);
 

@@ -114,12 +114,6 @@ const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch
 // ---------------------------------------------------------------
 // HEALTH
 // ---------------------------------------------------------------
-// Temporary Render diagnostics. Only successful health checks reach this point.
-if (config.PROXY_DIAGNOSTICS === 'true') {
-  const { proxyDiagnostics } = require('./middleware/proxyDiagnostics');
-  app.get('/api/health', proxyDiagnostics());
-}
-
 app.get('/api/health', (req, res) => {
   res.status(200).json({ ok: true, time: new Date().toISOString() });
 });
