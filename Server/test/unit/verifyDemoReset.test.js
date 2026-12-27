@@ -14,6 +14,10 @@ function fixture(overrides = {}) {
   class Client {
     constructor(config) {
       state.options = config.options;
+      this.connection = {
+        stream: { encrypted: true, authorized: true, servername: host, ...overrides.tls }
+      };
+      if (overrides.missingSocket) delete this.connection.stream;
     }
 
     async connect() {
@@ -23,7 +27,11 @@ function fixture(overrides = {}) {
 
     async query(sql, params) {
       queries.push({ sql: sql.trim(), params });
-      if (sql.includes('pg_stat_ssl')) return { rows: [{ valid: overrides.session ?? true }] };
+      if (sql.includes('current_database()')) {
+        return { rows: [{
+          database_ok: true, login_ok: true, role_ok: true, read_only: true, ...overrides.session
+        }] };
+      }
       if (sql.includes('has_table_privilege')) return { rows: [{ valid: overrides.grants ?? true }] };
       if (sql.includes('pg_try_advisory_lock')) return { rows: [{ acquired: overrides.lock ?? true }] };
       if (sql.includes('pg_advisory_unlock')) return { rows: [{ released: overrides.unlock ?? true }] };
@@ -45,12 +53,12 @@ test('verification uses a read-only session, checks metadata and releases the re
   assert.equal(statements.length, 6);
   assert.equal(statements[0], 'BEGIN READ ONLY');
   assert.match(statements[1], /transaction_read_only/);
-  assert.match(statements[1], /pg_stat_ssl/);
+  assert.doesNotMatch(statements[1], /pg_stat_ssl/);
   assert.match(statements[2], /has_table_privilege\('public.users', 'DELETE'\)/);
   assert.match(statements[2], /NOT has_table_privilege\('public.users', 'TRUNCATE'\)/);
   for (const sql of statements.slice(1, -1)) {
     assert.match(sql, /^SELECT /);
-    assert.doesNotMatch(sql, /;|\bFROM\s+(?!pg_stat_ssl)/i);
+    assert.doesNotMatch(sql, /;|\bFROM\b/i);
   }
   assert.match(statements[3], /pg_try_advisory_lock/);
   assert.match(statements[4], /pg_advisory_unlock/);
@@ -72,7 +80,34 @@ test('connection errors do not expose the database URL', async () => {
   assert.ok(state.closed);
 });
 
-for (const [check, count] of [['session', 2], ['grants', 3], ['lock', 4], ['unlock', 5]]) {
+for (const [reason, overrides] of [
+  ['missing socket', { missingSocket: true }],
+  ['plaintext socket', { tls: { encrypted: false } }],
+  ['untrusted certificate', { tls: { authorized: false } }],
+  ['missing authorization', { tls: { authorized: undefined } }],
+  ['unexpected hostname', { tls: { servername: 'other.invalid' } }]
+]) {
+  test(`rejects a connection before any query: ${reason}`, async () => {
+    const { Client, state } = fixture(overrides);
+    await assert.rejects(verifyDemoReset(env, Client), /Verification failed at TLS/);
+    assert.equal(state.queries.length, 0);
+    assert.ok(state.closed);
+  });
+}
+
+for (const [field, stage] of [
+  ['database_ok', 'database name'], ['login_ok', 'login role'],
+  ['role_ok', 'effective role'], ['read_only', 'read-only mode']
+]) {
+  test(`reports a failed ${stage} check before checking grants`, async () => {
+    const { Client, state } = fixture({ session: { [field]: false } });
+    await assert.rejects(verifyDemoReset(env, Client), { message: `Verification failed at ${stage}` });
+    assert.equal(state.queries.length, 2);
+    assert.ok(state.closed);
+  });
+}
+
+for (const [check, count] of [['grants', 3], ['lock', 4], ['unlock', 5]]) {
   test(`a failed ${check} check stops verification and closes the session`, async () => {
     const { Client, state } = fixture({ [check]: false });
     await assert.rejects(verifyDemoReset(env, Client), /Verification failed/);

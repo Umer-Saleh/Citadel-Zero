@@ -19,18 +19,35 @@ async function verifyDemoReset(env, ClientType = Client) {
   let stage = 'connection';
   try {
     await client.connect();
+
+    // Neon terminates TLS at the proxy. pg_stat_ssl describes the next
+    // connection, so check the socket pg opened with sslmode=verify-full.
+    const socket = client.connection?.stream;
+    stage = 'TLS encryption';
+    if (socket?.encrypted !== true) throw new Error();
+    stage = 'TLS certificate';
+    if (socket.authorized !== true) throw new Error();
+    stage = 'TLS hostname';
+    if (socket.servername !== env.DEMO_RESET_HOST) throw new Error();
+
+    stage = 'read-only transaction';
     await client.query('BEGIN READ ONLY');
 
-    stage = 'session identity, TLS and read-only mode';
-    const session = await client.query(`
-      SELECT current_database() = 'neondb'
-         AND current_user = 'citadel_app'
-         AND session_user = current_user
-         AND current_setting('transaction_read_only') = 'on'
-         AND ssl AS valid
-      FROM pg_stat_ssl WHERE pid = pg_backend_pid()
+    stage = 'session query';
+    const { rows: [session] } = await client.query(`
+      SELECT current_database() = 'neondb' AS database_ok,
+             session_user = 'citadel_app' AS login_ok,
+             current_user = 'citadel_app' AS role_ok,
+             current_setting('transaction_read_only') = 'on' AS read_only
     `);
-    if (session.rows[0]?.valid !== true) throw new Error();
+    stage = 'database name';
+    if (session?.database_ok !== true) throw new Error();
+    stage = 'login role';
+    if (session.login_ok !== true) throw new Error();
+    stage = 'effective role';
+    if (session.role_ok !== true) throw new Error();
+    stage = 'read-only mode';
+    if (session.read_only !== true) throw new Error();
 
     // Check permissions in the catalog without reading any account data.
     stage = 'table privileges';
