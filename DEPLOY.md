@@ -508,6 +508,42 @@ per request. Cap it before it matters:
 
 ## 6. The nightly wipe
 
+### GitHub Actions with Neon
+
+Use one scheduler per database. For the hosted demo,
+[`reset-demo.yml`](.github/workflows/reset-demo.yml) schedules the existing
+wipe at 03:00 UTC. It deletes **every account** and the associated vault
+data. It does not reseed. Keep the Docker scheduler below for a separate
+Docker deployment.
+
+The job runs only on `main` in `Umer-Saleh/Citadel-Zero`, on the first
+attempt of a scheduled run. There is no manual trigger. Merging the file
+alone leaves the reset disabled.
+
+Before enabling it, verify the isolated demo branch in Neon and configure
+the following under **Settings → Secrets and variables → Actions**:
+
+| Name | Type | Value |
+|---|---|---|
+| `DEMO_RESET_HOST` | Variable | Direct hostname copied from the verified demo branch, without a port. |
+| `DEMO_RESET_DATABASE_URL` | Secret | Direct connection for `citadel_app` on `neondb`. Use only `?sslmode=verify-full` after the database name. |
+| `DEMO_RESET_ENABLED` | Variable | Set to `true` last, after verifying the target. Set to `false` to skip future runs. |
+
+Keep the API on its pooled connection. Neon's transaction pooler cannot
+hold the session advisory lock used by the wipe. The preflight compares
+the secret against the separately configured hostname before connecting.
+It cannot tell whether the operator picked the right branch for both.
+
+Check **Actions → Nightly demo reset** for a completed reset step and
+`[wipe] complete` in the logs. A skipped job does not count. GitHub can
+delay or drop scheduled events and can disable public repository schedules
+after 60 days of inactivity. A failed-run notification cannot catch a run
+that never started. Monitor the last successful reset independently.
+If a run is missing, check the schedule and the enable flag before
+considering a late wipe. A late wipe would also delete new accounts.
+
+### Docker Compose
+
 The `wipe` container sleeps until `WIPE_HOUR_UTC` (default 03:00) and deletes
 every account. A single `DELETE FROM users` clears everything because all three
 child tables cascade — which also means it runs under the same least-privilege

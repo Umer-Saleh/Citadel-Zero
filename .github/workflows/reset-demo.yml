@@ -1,0 +1,52 @@
+name: Nightly demo reset
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-demo-reset
+  cancel-in-progress: false
+
+jobs:
+  reset:
+    # Replaying yesterday's run would delete today's accounts.
+    if: >-
+      github.repository == 'Umer-Saleh/Citadel-Zero' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == '1' &&
+      vars.DEMO_RESET_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: Server
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install server dependencies
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+
+      - name: Reset the demo database
+        env:
+          DEMO_RESET_HOST: ${{ vars.DEMO_RESET_HOST }}
+          DATABASE_URL: ${{ secrets.DEMO_RESET_DATABASE_URL }}
+        shell: bash
+        run: |
+          node scripts/check-demo-reset.js
+          # Driver errors can include parts of the connection string.
+          if ! node scripts/wipe-demo.js 2>/dev/null; then
+            echo "::error::Demo reset failed. Check Neon connectivity, grants and cascade counts."
+            exit 1
+          fi
