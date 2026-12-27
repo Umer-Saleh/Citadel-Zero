@@ -21,6 +21,7 @@ const schema = z.object({
   // addresses. express-rate-limit v8 refuses to start in that
   // configuration (ERR_ERL_PERMISSIVE_TRUST_PROXY) for this reason.
   TRUST_PROXY: z.coerce.number().int().min(0).max(10).optional(),
+  PROXY_DIAGNOSTICS: z.enum(['true', 'false']).default('false'),
 
   // Redis-backed rate limiting. Unset means the in-memory store, so
   // local development and the test suite need no extra service.
