@@ -6,7 +6,7 @@ const vaultService = require('./services/vaultService');
 const { AppError } = require('./errors/AppError');
 
 const { requireAuth } = require('./middleware/requireAuth');
-const { authLimiter, apiLimiter, signupLimiter } = require('./middleware/rateLimit');
+const { authLimiter, apiLimiter, signupLimiter, healthLimiter } = require('./middleware/rateLimit');
 const { validate } = require('./middleware/validate');
 const {
   signupSchema, loginSchema, kdfParamsQuerySchema,
@@ -80,6 +80,12 @@ app.use(helmet());
 // ---------------------------------------------------------------
 app.use(express.json({ limit: '96kb' }));
 
+// Render probes this route every few seconds. Answer before the shared
+// API limiter so a liveness check never has to wait on Redis.
+app.get('/api/health', healthLimiter, (req, res) => {
+  res.status(200).json({ ok: true, time: new Date().toISOString() });
+});
+
 app.use('/api/', apiLimiter);
 app.use('/api/auth/refresh', authLimiter);
 app.use('/api/auth/login', authLimiter);
@@ -110,13 +116,6 @@ app.use('/api/account/recovery-kit', authLimiter);
 // an async route that throws hangs the request on Express 4.
 // ---------------------------------------------------------------
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
-
-// ---------------------------------------------------------------
-// HEALTH
-// ---------------------------------------------------------------
-app.get('/api/health', (req, res) => {
-  res.status(200).json({ ok: true, time: new Date().toISOString() });
-});
 
 // ---------------------------------------------------------------
 // AUTH ROUTES

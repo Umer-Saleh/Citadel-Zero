@@ -23,8 +23,8 @@ const noLimit = (req, res, next) => next();
  * stores keyed on the same address collide on one Redis key — while
  * the in-memory default gives each limiter a separate Map and keeps
  * them apart. Without distinct prefixes the switch to Redis silently
- * merges the counters, and since apiLimiter is mounted on all of
- * /api/, a handful of ordinary vault reads spends the auth budget and
+ * merges the counters, and since apiLimiter covers both vault and
+ * auth routes, a handful of vault reads spends the auth budget and
  * locks every visitor out of login. Measured, not theorised: five GETs
  * to /api/vault turned three logins into 429s.
  *
@@ -81,11 +81,6 @@ function renderKey(req) {
     return rateLimit.ipKeyGenerator(ip);
   }
 
-  // Keep health checks without a client header on their own budget.
-  // The limiter runs at /api, so req.path is relative to that mount.
-  if (ip === undefined && req.method === 'GET' && req.path === '/health' &&
-      req.baseUrl === '/api') return 'render:health';
-
   // No usable address. Keep charging the request without letting a
   // changing proxy or a caller-supplied forwarding chain split the budget.
   return 'render:unknown';
@@ -95,7 +90,7 @@ const build = (prefix, options) => config.rateLimitEnabled
   ? rateLimit({
       standardHeaders: true,
       legacyHeaders: false,
-      store: buildStore(prefix),
+      store: prefix === null ? undefined : buildStore(prefix),
       ...(config.RENDER_CF_RATE_LIMIT === 'true' && { keyGenerator: renderKey }),
       ...options
     })
@@ -137,10 +132,14 @@ const signupLimiter = build('rl:signup:', {
   message: { error: 'TOO_MANY_ATTEMPTS' }
 });
 
-const apiLimiter = build('rl:api:', {
+const apiOptions = {
   windowMs,
   max: config.API_RATE_LIMIT_MAX,
   message: { error: 'TOO_MANY_REQUESTS' }
-});
+};
 
-module.exports = { authLimiter, apiLimiter, signupLimiter };
+const apiLimiter = build('rl:api:', apiOptions);
+// No Redis prefix here. Each process counts its own probes in memory.
+const healthLimiter = build(null, apiOptions);
+
+module.exports = { authLimiter, apiLimiter, signupLimiter, healthLimiter };
