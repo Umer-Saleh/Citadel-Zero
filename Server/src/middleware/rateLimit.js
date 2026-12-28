@@ -44,14 +44,14 @@ function redisClient() {
   // event and takes the process down — so a Redis blip would become
   // an API outage. It reconnects on its own; this just keeps the
   // process alive while it does.
-  client.on('error', (err) => {
-    console.warn('[server] redis:', err.message);
+  client.on('error', () => {
+    console.warn('[server] redis error');
   });
 
   // Not awaited: module load must not block on a network service.
   // Commands issued before the connection is up are queued.
-  client.connect().catch(err => {
-    console.warn('[server] redis connect failed:', err.message);
+  client.connect().catch(() => {
+    console.warn('[server] redis connect failed');
   });
 
   return client;

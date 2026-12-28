@@ -60,7 +60,7 @@ const loginSchema = z.object({
   totpCode: totpCodeField.optional()
 }).strict();
 
-const kdfParamsQuerySchema = z.object({
+const emailLookupSchema = z.object({
   email: z.string().email().max(254)
 }).strict();
 
@@ -111,10 +111,6 @@ const changePasswordSchema = z.object({
   newKdfSalt: base64(16),
   newKdfParams: kdfParams,
   newWrappedDek: wrappedDekSchema
-}).strict();
-
-const recoveryMaterialQuerySchema = z.object({
-  email: z.string().email().max(254)
 }).strict();
 
 // Recovery replaces the password-derived wrapper with a new one.
@@ -171,12 +167,11 @@ const regenerateKitSchema = z.object({
 module.exports = {
   signupSchema,
   loginSchema,
-  kdfParamsQuerySchema,
+  emailLookupSchema,
   vaultItemSchema,
   uuidParamSchema,
   wrappedDekSchema,
   changePasswordSchema,
-  recoveryMaterialQuerySchema,
   recoverSchema,
   upgradeKdfSchema,
   refreshSchema,

@@ -115,6 +115,13 @@
 
 	log {
 		output stdout
-		format console
+		# Request URIs can contain private query parameters from older clients.
+		format filter {
+			wrap console
+			fields {
+				request>uri delete
+				request>headers delete
+			}
+		}
 	}
 }

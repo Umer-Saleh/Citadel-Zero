@@ -318,9 +318,7 @@ export default function App() {
       onGoSignup={() => setAuthScreen('signup')}
       onGoRecovery={() => setAuthScreen('recover')}
       // Provisioning a demo vault creates an account and unlocks it
-      // without passing back through App, so Unlock has to say so. Only
-      // creating one — RESUME reopens a vault from earlier in this tab,
-      // which is a returning unlock and keeps "WELCOME BACK."
+      // without passing back through App, so Unlock has to say so.
       //
       // Takes a boolean because a failed provision must be able to
       // withdraw the claim: nothing unlocked, so it was never read, and

@@ -42,6 +42,7 @@ const SHARED = {
   // Two codes, two buckets, two different things to tell someone.
   TOO_MANY_ATTEMPTS:
     'Too many attempts from this network recently. Wait a few minutes and try again.',
+  DEMO_BUSY: 'The demo is busy. Wait a few seconds and try again.',
   TOO_MANY_REQUESTS:
     'Too many requests from this network recently. Wait a moment and try again.',
 

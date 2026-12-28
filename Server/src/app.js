@@ -1,3 +1,5 @@
+const { randomUUID } = require('node:crypto');
+const { demoBudget, limitAuthWork } = require('./middleware/demoCapacity');
 const express = require('express');
 const helmet = require('helmet');
 
@@ -9,9 +11,9 @@ const { requireAuth } = require('./middleware/requireAuth');
 const { authLimiter, apiLimiter, signupLimiter, healthLimiter } = require('./middleware/rateLimit');
 const { validate } = require('./middleware/validate');
 const {
-  signupSchema, loginSchema, kdfParamsQuerySchema,
+  signupSchema, loginSchema, emailLookupSchema,
   vaultItemSchema, uuidParamSchema, upgradeKdfSchema, wrappedDekSchema, changePasswordSchema,
-  recoveryMaterialQuerySchema, recoverSchema, refreshSchema, logoutSchema, totpConfirmSchema, totpDisableSchema,
+  recoverSchema, refreshSchema, logoutSchema, totpConfirmSchema, totpDisableSchema,
   regenerateKitSchema
 } = require('./routes/schemas');
 
@@ -25,8 +27,8 @@ const app = express();
 
 // ---------------------------------------------------------------
 // GLOBAL MIDDLEWARE
-// Order matters: security headers first, then body parsing,
-// then rate limiting before any route work happens.
+// Set headers first. Check shared demo capacity before parsing the body,
+// then apply the per-client limits before route work.
 // ---------------------------------------------------------------
 // ---------------------------------------------------------------
 // PROXY TRUST
@@ -42,6 +44,12 @@ const app = express();
 if (config.TRUST_PROXY !== undefined) {
   app.set('trust proxy', config.TRUST_PROXY);
 }
+
+// Cover parser errors, preflights and rejected requests as well as successes.
+app.use('/api', (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 app.use(cors({
   origin: config.CORS_ORIGIN,
@@ -78,6 +86,7 @@ app.use(helmet());
 // bounded before it is padded, in the browser: MAX_ITEM_BYTES in
 // Web/src/crypto/cipher.js, derived from this limit and the buckets.
 // ---------------------------------------------------------------
+if (config.demoMode) app.use('/api', demoBudget());
 app.use(express.json({ limit: '96kb' }));
 
 // Render probes this route every few seconds. Answer before the shared
@@ -116,26 +125,27 @@ app.use('/api/account/recovery-kit', authLimiter);
 // an async route that throws hangs the request on Express 4.
 // ---------------------------------------------------------------
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const authWork = config.demoMode ? limitAuthWork(2) : wrap;
 
 // ---------------------------------------------------------------
 // AUTH ROUTES
 // Routes translate HTTP to and from service calls. They contain no
 // business logic and no SQL.
 // ---------------------------------------------------------------
-app.post('/api/auth/signup', validate(signupSchema), wrap(async (req, res) => {
+app.post('/api/auth/signup', validate(signupSchema), authWork(async (req, res) => {
   const user = await authService.signup(req.body);
 
   console.log(`[server] registered user ${user.id}`);
   res.status(201).json({ ok: true });
 }));
 
-app.get('/api/user/kdf-params',
-  validate(kdfParamsQuerySchema, 'query'),
+app.post('/api/user/kdf-params',
+  validate(emailLookupSchema),
   wrap(async (req, res) => {
-    res.status(200).json(await authService.getKdfParams(req.validated.query.email));
+    res.status(200).json(await authService.getKdfParams(req.body.email));
   }));
 
-app.post('/api/auth/login', validate(loginSchema), wrap(async (req, res) => {
+app.post('/api/auth/login', validate(loginSchema), authWork(async (req, res) => {
   const { userId, email, token, refreshToken, refreshExpiresAt,
           wrappedDek, kdfUpgradeAvailable, targetKdfParams } =
     await authService.login(req.body);
@@ -232,22 +242,22 @@ app.delete('/api/vault/:id',
 app.post('/api/account/password',
   requireAuth,
   validate(changePasswordSchema),
-  wrap(async (req, res) => {
+  authWork(async (req, res) => {
     await accountService.changePassword(req.userId, req.body);
     res.status(200).json({ ok: true });
   }));
 
-app.get('/api/account/recovery-material',
-  validate(recoveryMaterialQuerySchema, 'query'),
+app.post('/api/account/recovery-material',
+  validate(emailLookupSchema),
   wrap(async (req, res) => {
     res.status(200).json(
-      await accountService.getRecoveryMaterial(req.validated.query.email)
+      await accountService.getRecoveryMaterial(req.body.email)
     );
   }));
 
 app.post('/api/account/recover',
   validate(recoverSchema),
-  wrap(async (req, res) => {
+  authWork(async (req, res) => {
     await accountService.completeRecovery(req.body);
     res.status(200).json({ ok: true });
   }));
@@ -255,7 +265,7 @@ app.post('/api/account/recover',
 app.post('/api/account/kdf-upgrade',
   requireAuth,
   validate(upgradeKdfSchema),
-  wrap(async (req, res) => {
+  authWork(async (req, res) => {
     await accountService.upgradeKdf(req.userId, req.body);
     res.status(200).json({ ok: true });
   }));
@@ -284,7 +294,7 @@ app.post('/api/account/totp/disable',
 app.post('/api/account/recovery-kit',
   requireAuth,
   validate(regenerateKitSchema),
-  wrap(async (req, res) => {
+  authWork(async (req, res) => {
     await accountService.regenerateRecoveryKit(req.userId, req.body);
     res.status(200).json({ ok: true });
   }));
@@ -364,14 +374,17 @@ app.use((err, req, res, next) => {
     return res.status(err.statusCode).json({ error: err.code });
   }
 
-  const body = BODY_ERRORS[err?.type];
+  const body = Object.hasOwn(BODY_ERRORS, err?.type) && BODY_ERRORS[err.type];
   if (body) {
     // Not logged as unhandled: this is a caller sending something
     // invalid, which is ordinary, not a defect in this process.
     return res.status(body.status).json({ error: body.code });
   }
 
-  console.error('[server] unhandled:', err);
+  // Driver and parser errors can contain request data or connection details.
+  const requestId = randomUUID();
+  res.set('X-Request-ID', requestId);
+  console.error('[server] INTERNAL_ERROR', requestId);
   res.status(500).json({ error: 'INTERNAL_ERROR' });
 });
 

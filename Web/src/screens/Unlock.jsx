@@ -6,48 +6,8 @@ import { Paladin } from '../components/Paladin';
 import { usePix } from '../context/PixContext';
 import { DEMO_MODE } from '../lib/demo';
 import { emailError, normaliseEmail } from '../lib/email';
-import {
-  provisionDemoVault, resumeDemoVault, loadDemoCredentials
-} from '../lib/provisionDemo';
+import { provisionDemoVault } from '../lib/provisionDemo';
 import { ThemeToggle } from '../components/ThemeToggle';
-
-// Two callers, two limits, two sentences.
-//
-// This was one shared string, declared once so the two could not drift
-// apart. The intent was sound and it solved the wrong problem: the risk
-// was never drift, it was that the single wording was false for one of
-// the callers. Provisioning signs up and then logs in, so it spends one
-// request from the SIGNUP bucket and one from the AUTH bucket, and
-// creates a vault (lib/provisionDemo.js); resuming spends the AUTH
-// bucket and creates nothing. Someone who reopened the same tab a few
-// times — or mistyped a password — was told they had created too many
-// vaults, which they had not.
-//
-// So they are named for their callers and kept adjacent. That keeps the
-// reviewability the shared constant was reaching for, without asserting
-// something untrue about half the cases.
-//
-// KNOWN MISATTRIBUTION, NOT FIXED HERE. Both limiters answer with the
-// same TOO_MANY_ATTEMPTS body (Server/src/middleware/rateLimit.js), and
-// the provisioning path maps that code to PROVISION_RATE_LIMITED. So when
-// provisioning is refused at its login step by the AUTH bucket, the
-// visitor is still told too many demo vaults were created — although
-// the cause was sign-in attempts, and the signup before it succeeded.
-// Telling the two apart needs the server to distinguish the limits.
-const PROVISION_RATE_LIMITED =
-  'Too many demo vaults have been created from this network recently. Wait a few minutes and try again.';
-
-const RESUME_RATE_LIMITED =
-  'Too many sign-in attempts from this network recently. Wait a few minutes and try again.';
-
-// Why a resumed vault can be unreachable. Two causes, two
-// explanations: only one of them is the nightly wipe, and saying "your
-// vault was deleted at 03:00" to someone who locked themselves out
-// with an authenticator would be false.
-const RESUME_NOTICE = {
-  gone: 'The demo vault from earlier in this tab is gone — the whole database is deleted at 03:00 UTC. Start a new one below.',
-  totp: "You turned on two-factor authentication for this vault. Reopening it needs a code from your authenticator, and the demo has no way to ask for one — so this vault can't be reopened. Everything here is deleted at 03:00 UTC regardless. Start a fresh one below."
-};
 
 export function Unlock({ onUnlocked, onGoSignup, onGoRecovery, onFreshVault, notice }) {
   const { login, signup, addItem } = useVault();
@@ -70,38 +30,14 @@ export function Unlock({ onUnlocked, onGoSignup, onGoRecovery, onFreshVault, not
   // 'form' | 'deriving' | 'granted'
   const [phase, setPhase] = useState('form');
 
-  // 'idle' | 'creating' | 'resuming'. Also the re-entry guard: every
-  // demo action returns immediately unless this is 'idle'.
-  const [demoBusy, setDemoBusy] = useState('idle');
-
-  // Explains a vault that is gone, rather than surfacing it as a
-  // failed login.
-  const [demoNotice, setDemoNotice] = useState('');
-
-  // Whether this tab provisioned a vault earlier. A sessionStorage
-  // read and nothing else — no request, no derivation. Deliberately
-  // computed here rather than in an effect: NOTHING on this screen may
-  // touch the network before a click.
-  const [hasStoredDemo, setHasStoredDemo] = useState(
-    () => (DEMO_MODE ? loadDemoCredentials() !== null : false)
-  );
-
-  // ---------------------------------------------------------------
-  // Both handlers below are reachable ONLY from an onClick. Neither is
-  // called from an effect, a timer, or a render path.
-  //
-  // That is not tidiness. One provision costs two Argon2id derivations
-  // in this browser and three 64 MiB Argon2 operations on a server
-  // capped at 640 MB, so anything a crawler could trigger by fetching
-  // the page is a denial-of-service hole.
-  // ---------------------------------------------------------------
+  // Provision only on an explicit click. Crawlers must never create accounts.
+  const [demoBusy, setDemoBusy] = useState(false);
 
   async function startDemoVault() {
-    if (demoBusy !== 'idle') return;
+    if (demoBusy) return;
 
     setError('');
-    setDemoNotice('');
-    setDemoBusy('creating');
+    setDemoBusy(true);
 
     // Announced BEFORE the work, not after: provisioning ends by
     // unlocking, and the vault has already swapped in by the time this
@@ -116,66 +52,14 @@ export function Unlock({ onUnlocked, onGoSignup, onGoRecovery, onFreshVault, not
       // flipped and App is swapping to the vault. The remaining item
       // writes finish against a context that is still mounted.
     } catch (e) {
-      // Logged, always. An earlier version reported only e.code, and a
-      // DOMException from crypto.subtle has no .code — so a real
-      // defect (a null DEK, five failed writes) rendered as a bare
-      // "could not create a demo vault" with nothing in the console.
-      // That cost a full click-through to diagnose something a stack
-      // trace would have named immediately.
-      console.error('[demo] provisioning failed:', e);
-
       // Taken back. Nothing unlocked, so the claim above was never
       // read — and left standing it would greet the NEXT unlock, which
       // could be someone signing into an account they already had, as
       // if it were brand new.
       onFreshVault?.(false);
 
-      setDemoBusy('idle');
-      // codeToMessage keeps the codeless-exception fallback this
-      // handler already had: a DOMException out of crypto.subtle has no
-      // .code, and reporting only the code rendered a bare sentence
-      // with nothing in the console either.
-      setError(codeToMessage(e, 'Could not create a demo vault', {
-        TOO_MANY_ATTEMPTS: PROVISION_RATE_LIMITED
-      }));
-    }
-  }
-
-  async function resumeDemo() {
-    if (demoBusy !== 'idle') return;
-
-    setError('');
-    setDemoNotice('');
-    setDemoBusy('resuming');
-
-    try {
-      // true, or the REASON it could not be reopened.
-      const outcome = await resumeDemoVault({ login });
-
-      if (outcome !== true) {
-        // The vault is unreachable — wiped overnight, or locked behind
-        // an authenticator this screen cannot ask for.
-        // resumeDemoVault has already dropped the stale credentials.
-        // Say which of the two happened and offer a new vault; do NOT
-        // create one unasked.
-        //
-        // demoNotice, not the red error slot: nothing failed here. The
-        // demo behaved exactly as designed and the visitor needs an
-        // explanation, not an alarm.
-        setHasStoredDemo(false);
-        setDemoNotice(RESUME_NOTICE[outcome] ?? RESUME_NOTICE.gone);
-        setDemoBusy('idle');
-      }
-    } catch (e) {
-      console.error('[demo] resume failed:', e);
-
-      setDemoBusy('idle');
-      // The seven other codes that can land here — VALIDATION_FAILED,
-      // INTERNAL_ERROR, REQUEST_FAILED among them — now have shared
-      // copy instead of arriving as bare identifiers.
-      setError(codeToMessage(e, 'Something went wrong reopening that demo vault', {
-        TOO_MANY_ATTEMPTS: RESUME_RATE_LIMITED
-      }));
+      setDemoBusy(false);
+      setError(codeToMessage(e, 'Could not create a demo vault'));
     }
   }
 
@@ -362,54 +246,31 @@ export function Unlock({ onUnlocked, onGoSignup, onGoRecovery, onFreshVault, not
                   font: "600 10px 'Geist Mono', monospace",
                   letterSpacing: '.16em', color: 'var(--amber)'
                 }}>
-                  {hasStoredDemo ? 'DEMO VAULT — THIS TAB' : 'JUST LOOKING?'}
+                  JUST LOOKING?
                 </span>
-
-                {demoNotice && (
-                  <span style={{ fontSize: 12, color: 'var(--amber)', textWrap: 'pretty' }}>
-                    {demoNotice}
-                  </span>
-                )}
-
-                {hasStoredDemo && (
-                  <button
-                    type="button"
-                    onClick={resumeDemo}
-                    disabled={demoBusy !== 'idle'}
-                    className="vk-r-touch-y"
-                    style={demoPrimaryButton(demoBusy !== 'idle')}
-                  >
-                    {demoBusy === 'resuming' ? 'OPENING YOUR VAULT…' : 'RESUME YOUR DEMO VAULT'}
-                  </button>
-                )}
 
                 <button
                   type="button"
                   onClick={startDemoVault}
-                  disabled={demoBusy !== 'idle'}
+                  disabled={demoBusy}
                   className="vk-r-touch-y"
-                  style={hasStoredDemo
-                    ? demoSecondaryButton(demoBusy !== 'idle')
-                    : demoPrimaryButton(demoBusy !== 'idle')}
+                  style={demoPrimaryButton(demoBusy)}
                 >
-                  {demoBusy === 'creating'
-                    ? 'CREATING YOUR VAULT…'
-                    : hasStoredDemo ? 'START A FRESH ONE' : 'START A DEMO VAULT'}
+                  {demoBusy ? 'CREATING YOUR VAULT…' : 'START A DEMO VAULT'}
                 </button>
 
                 {/* Announced, because on a narrow screen the button that
                     changed can be the only thing visible and the wait is
                     several seconds of Argon2id. */}
                 <span aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
-                  {demoBusy === 'creating' ? 'Creating your demo vault. This takes a few seconds.'
-                    : demoBusy === 'resuming' ? 'Reopening your demo vault.'
-                    : demoNotice}
+                  {demoBusy ? 'Creating your demo vault. This takes a few seconds.'
+                    : ''}
                 </span>
 
                 <span style={{ fontSize: 12, color: 'var(--muted)', textWrap: 'pretty' }}>
-                  {demoBusy === 'creating'
+                  {demoBusy
                     ? 'Deriving a key with Argon2id and encrypting five example entries in this browser. The pause is the security working.'
-                    : 'Creates a private vault with five invented entries, encrypted in this browser under a key the server never receives. Nobody else can see it, and it is deleted with everything else at 03:00 UTC.'}
+                    : 'Try five invented entries encrypted in your browser. Locking or reloading ends access to this demo vault. Its data may remain on the server.'}
                 </span>
               </div>
             )}
@@ -481,22 +342,5 @@ function demoPrimaryButton(busy) {
     opacity: busy ? 0.7 : 1,
     boxShadow: '0 2px 0 color-mix(in srgb, var(--amber) 45%, transparent)',
     transition: 'background .15s, opacity .15s'
-  };
-}
-
-// Quieter: offered alongside RESUME, where starting over is the less
-// likely intent.
-function demoSecondaryButton(busy) {
-  return {
-    width: '100%',
-    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-    font: "600 11px 'Geist Mono', monospace", letterSpacing: '.1em',
-    padding: '10px 14px', borderRadius: 'var(--radius)',
-    border: '1px solid var(--edge)',
-    background: 'transparent',
-    color: 'var(--muted)',
-    cursor: busy ? 'progress' : 'pointer',
-    opacity: busy ? 0.7 : 1,
-    transition: 'opacity .15s'
   };
 }

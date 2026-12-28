@@ -26,8 +26,6 @@ export function disable(code) {
 
 /** Whether 2FA is currently on for this account. */
 export async function isEnabled(email) {
-  const { totpEnabled } = await api.get(
-    `/api/user/kdf-params?email=${encodeURIComponent(email)}`
-  );
+  const { totpEnabled } = await api.post('/api/user/kdf-params', { email });
   return totpEnabled;
 }

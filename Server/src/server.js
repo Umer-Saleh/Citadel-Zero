@@ -17,9 +17,9 @@ async function sweep() {
   try {
     const n = await refreshTokenRepo.deleteExpired();
     if (n > 0) console.log(`[server] swept ${n} expired refresh tokens`);
-  } catch (err) {
+  } catch {
     // Housekeeping must never take the process down.
-    console.warn('[server] token sweep failed:', err.message);
+    console.warn('[server] token sweep failed');
   }
 }
 

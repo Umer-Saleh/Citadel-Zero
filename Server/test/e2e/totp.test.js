@@ -87,8 +87,8 @@ test('begin does not enable 2FA on its own', async () => {
     .set('Authorization', `Bearer ${token}`);
 
   const res = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: payload.email });
+    .post('/api/user/kdf-params')
+    .send({ email: payload.email });
 
   // A user who closes the tab mid-enrolment must not be locked out.
   assert.strictEqual(res.body.totpEnabled, false);
@@ -111,8 +111,8 @@ test('confirming with a wrong code does not enable 2FA', async () => {
   assert.strictEqual(res.status, 401);
 
   const params = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: payload.email });
+    .post('/api/user/kdf-params')
+    .send({ email: payload.email });
 
   assert.strictEqual(params.body.totpEnabled, false);
 });
@@ -124,8 +124,8 @@ test('confirming issues backup codes and enables 2FA', async () => {
   assert.strictEqual(new Set(backupCodes).size, 10);
 
   const res = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: payload.email });
+    .post('/api/user/kdf-params')
+    .send({ email: payload.email });
 
   assert.strictEqual(res.body.totpEnabled, true);
 });
@@ -240,8 +240,8 @@ test('disabling requires a valid code', async () => {
   assert.strictEqual(res.status, 401);
 
   const params = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: payload.email });
+    .post('/api/user/kdf-params')
+    .send({ email: payload.email });
 
   assert.strictEqual(params.body.totpEnabled, true, '2FA was removed without a code');
 });

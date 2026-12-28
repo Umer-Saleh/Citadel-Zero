@@ -81,7 +81,7 @@ export async function signup(email, password) {
  *
  * @param knownKdf  OPTIONAL, and only ever the branded object returned
  *                  by signup() in this same tab. When present the
- *                  kdf-params GET is skipped, because the caller
+ *                  kdf-params lookup is skipped, because the caller
  *                  already holds the values that request would return.
  *                  Omitted by every ordinary login, which is why the
  *                  fetch below remains the default path exercised by
@@ -107,9 +107,7 @@ export async function login(email, password, totpCode, knownKdf) {
     salt = knownKdf.salt;
     kdfParams = knownKdf.kdfParams;
   } else {
-    const { kdfSalt, kdfParams: storedParams, totpEnabled } = await api.get(
-      `/api/user/kdf-params?email=${encodeURIComponent(email)}`
-    );
+    const { kdfSalt, kdfParams: storedParams, totpEnabled } = await api.post('/api/user/kdf-params', { email });
 
     if (totpEnabled && !totpCode) {
       const err = new Error('TOTP_REQUIRED');
@@ -164,9 +162,7 @@ export async function login(email, password, totpCode, knownKdf) {
 export async function changePassword(email, currentPassword, newPassword, dek) {
   // Re-derive the CURRENT auth hash to prove we know the old password.
   // We need the current salt/params the account was registered under.
-  const { kdfSalt: curSaltB64, kdfParams: curParams } = await api.get(
-    `/api/user/kdf-params?email=${encodeURIComponent(email)}`
-  );
+  const { kdfSalt: curSaltB64, kdfParams: curParams } = await api.post('/api/user/kdf-params', { email });
   const { authHash: currentAuthHash } = await deriveKeys(
     currentPassword, fromBase64(curSaltB64), assertKdfParams(curParams)
   );
@@ -193,9 +189,7 @@ export async function changePassword(email, currentPassword, newPassword, dek) {
  * the same DEK. No vault item is touched.
  */
 export async function upgradeKdf(email, password, dek) {
-  const { kdfSalt: curSaltB64, kdfParams: curParams } = await api.get(
-    `/api/user/kdf-params?email=${encodeURIComponent(email)}`
-  );
+  const { kdfSalt: curSaltB64, kdfParams: curParams } = await api.post('/api/user/kdf-params', { email });
   const { authHash: currentAuthHash } = await deriveKeys(
     password, fromBase64(curSaltB64), assertKdfParams(curParams)
   );
@@ -247,7 +241,7 @@ export async function logout() {
  * the wrapper is useless without the recovery key.
  */
 export async function getRecoveryMaterial(email) {
-  return api.get(`/api/account/recovery-material?email=${encodeURIComponent(email)}`);
+  return api.post('/api/account/recovery-material', { email });
 }
 
 /**
@@ -332,9 +326,7 @@ export async function completeRecovery(email, newPassword, dek, recoveryKey, rec
  * @returns the NEW recovery key, shown once. The old one is dead.
  */
 export async function regenerateRecoveryKit(email, password, dek) {
-  const { kdfSalt, kdfParams } = await api.get(
-    `/api/user/kdf-params?email=${encodeURIComponent(email)}`
-  );
+  const { kdfSalt, kdfParams } = await api.post('/api/user/kdf-params', { email });
   const { authHash: currentAuthHash } = await deriveKeys(
     password, fromBase64(kdfSalt), assertKdfParams(kdfParams)
   );

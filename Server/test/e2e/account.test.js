@@ -147,8 +147,8 @@ test('vault items still decrypt after a password change', async () => {
 
   // Log in with the NEW password and unwrap the DEK afresh.
   const params = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: EMAIL });
+    .post('/api/user/kdf-params')
+    .send({ email: EMAIL });
 
   const { authHash, kek } = await deriveKeys(
     NEW_PASSWORD,
@@ -330,8 +330,8 @@ test('the recovery key unwraps the same DEK as the password', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   assert.strictEqual(material.status, 200);
 
@@ -364,8 +364,8 @@ test('recovery restores access to the vault', async () => {
 
   // The password is now forgotten. Recover with the kit.
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const recovery = await buildRecovery(EMAIL, recoveryKey, material.body, NEW_PASSWORD);
 
@@ -377,8 +377,8 @@ test('recovery restores access to the vault', async () => {
 
   // Log in with the new password and read the vault.
   const params = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: EMAIL });
+    .post('/api/user/kdf-params')
+    .send({ email: EMAIL });
 
   const { authHash, kek } = await deriveKeys(
     NEW_PASSWORD,
@@ -407,8 +407,8 @@ test('the old password stops working after recovery', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const recovery = await buildRecovery(EMAIL, recoveryKey, material.body, NEW_PASSWORD);
   await request(app).post('/api/account/recover').send(recovery.payload);
@@ -425,16 +425,16 @@ test('the old recovery key stops working after recovery', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const recovery = await buildRecovery(EMAIL, recoveryKey, material.body, NEW_PASSWORD);
   await request(app).post('/api/account/recover').send(recovery.payload);
 
   // The wrapper was replaced, so the old key can no longer unwrap it.
   const after = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const oldKek = deriveRecoveryKek(
     recoveryKey,
@@ -449,8 +449,8 @@ test('a wrong recovery key cannot unwrap the DEK', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const wrongKek = deriveRecoveryKek(
     generateRecoveryKey(),
@@ -462,8 +462,8 @@ test('a wrong recovery key cannot unwrap the DEK', async () => {
 
 test('recovery material is not available for an unknown account', async () => {
   const res = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: 'nobody@nowhere.com' });
+    .post('/api/account/recovery-material')
+    .send({ email: 'nobody@nowhere.com' });
 
   assert.strictEqual(res.status, 404);
 });
@@ -492,8 +492,8 @@ test('regenerating the kit issues a working new recovery wrapper', async () => {
   assert.strictEqual(res.status, 200);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   // The NEW key opens the vault...
   const newKek = deriveRecoveryKek(
@@ -562,8 +562,8 @@ test('regenerating requires the master password', async () => {
 
   // And the existing kit is untouched.
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const oldKek = deriveRecoveryKek(
     oldKey, Buffer.from(material.body.recoverySalt, 'base64')
@@ -645,8 +645,8 @@ test('recovery with a correct proof succeeds', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const recovery = await buildRecovery(EMAIL, recoveryKey, material.body, NEW_PASSWORD);
 
@@ -660,8 +660,8 @@ test('recovery below current KDF defaults is rejected and writes nothing', async
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   // A valid proof, so the request gets past possession. Only the
   // proposed parameters are wrong.
@@ -688,8 +688,8 @@ test('recovery with a WRONG proof is rejected and writes nothing', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const recovery = await buildRecovery(EMAIL, recoveryKey, material.body, NEW_PASSWORD);
 
@@ -722,8 +722,8 @@ test('recovery against an unknown email fails identically', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const known = await buildRecovery(EMAIL, recoveryKey, material.body, NEW_PASSWORD);
 
@@ -751,8 +751,8 @@ test('recovery is refused for an account with no stored proof', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const material = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const recovery = await buildRecovery(EMAIL, recoveryKey, material.body, NEW_PASSWORD);
 
@@ -773,8 +773,8 @@ test('recovery is refused for an account with no stored proof', async () => {
   // The user is told at the START of the flow, where it is actionable,
   // rather than after typing a key that cannot work.
   const probe = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   assert.strictEqual(probe.status, 409);
   assert.strictEqual(probe.body.error, 'RECOVERY_UNAVAILABLE');
@@ -790,8 +790,8 @@ test('regenerating the kit invalidates the previous recovery key', async () => {
 
   // What the OLD key would have proved, captured before rotation.
   const before = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const staleRecovery = await buildRecovery(
     EMAIL, recoveryKey, before.body, NEW_PASSWORD
@@ -816,8 +816,8 @@ test('regenerating the kit invalidates the previous recovery key', async () => {
 
   // And the NEW key does work, so rotation replaced rather than broke.
   const after = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: EMAIL });
+    .post('/api/account/recovery-material')
+    .send({ email: EMAIL });
 
   const fresh = await buildRecovery(
     EMAIL, regen.newRecoveryKey, after.body, NEW_PASSWORD

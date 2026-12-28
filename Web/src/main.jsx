@@ -10,6 +10,11 @@ import App from './App.jsx'
 import './fonts.css';
 import './theme.css';
 
+// Discard credentials left by older demo builds without reading them.
+if (DEMO_MODE) {
+  try { sessionStorage.removeItem('cz.demo.vault'); } catch { /* storage blocked */ }
+}
+
 createRoot(document.getElementById('root')).render(
   <ThemeProvider>
     <VaultProvider>

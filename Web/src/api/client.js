@@ -84,6 +84,10 @@ function refreshOnce() {
       body: JSON.stringify({ refreshToken })
     });
 
+    // A capacity limit tells us nothing about the session's validity.
+    if (res.status === 429 || res.status === 503) {
+      throw new ApiError('DEMO_BUSY', res.status);
+    }
     if (!res.ok) throw new ApiError('SESSION_EXPIRED', 401);
 
     const data = await res.json();
@@ -200,7 +204,8 @@ async function request(method, path, body) {
       && refreshToken && !path.startsWith('/api/auth/')) {
     try {
       await refreshOnce();
-    } catch {
+    } catch (err) {
+      if (err?.code === 'DEMO_BUSY') throw err;
       // The refresh token is dead too — expired, revoked, or the
       // family was killed by reuse detection. Nothing left to try.
       clearToken();
