@@ -1,9 +1,9 @@
 const rateLimit = require('express-rate-limit');
+const { isIP } = require('node:net');
 const config = require('../config');
 
-// Disabled in tests so the suite can exercise auth endpoints freely.
-// Note this leaves the limiter itself untested — a dedicated test that
-// re-enables it is still needed.
+// The auth suite runs without limits. rateLimit.test.js enables them
+// separately against the in-memory store.
 const noLimit = (req, res, next) => next();
 
 /**
@@ -23,8 +23,8 @@ const noLimit = (req, res, next) => next();
  * stores keyed on the same address collide on one Redis key — while
  * the in-memory default gives each limiter a separate Map and keeps
  * them apart. Without distinct prefixes the switch to Redis silently
- * merges the counters, and since apiLimiter is mounted on all of
- * /api/, a handful of ordinary vault reads spends the auth budget and
+ * merges the counters, and since apiLimiter covers both vault and
+ * auth routes, a handful of vault reads spends the auth budget and
  * locks every visitor out of login. Measured, not theorised: five GETs
  * to /api/vault turned three logins into 429s.
  *
@@ -44,14 +44,14 @@ function redisClient() {
   // event and takes the process down — so a Redis blip would become
   // an API outage. It reconnects on its own; this just keeps the
   // process alive while it does.
-  client.on('error', (err) => {
-    console.warn('[server] redis:', err.message);
+  client.on('error', () => {
+    console.warn('[server] redis error');
   });
 
   // Not awaited: module load must not block on a network service.
   // Commands issued before the connection is up are queued.
-  client.connect().catch(err => {
-    console.warn('[server] redis connect failed:', err.message);
+  client.connect().catch(() => {
+    console.warn('[server] redis connect failed');
   });
 
   return client;
@@ -71,11 +71,27 @@ function buildStore(prefix) {
 
 const windowMs = config.RATE_LIMIT_WINDOW_MINUTES * 60 * 1000;
 
+// Only for a Render service reachable through Cloudflare. The deployment
+// has to enforce that boundary. A header cannot establish it on its own.
+function renderKey(req) {
+  const ip = req.get('CF-Connecting-IP');
+  // Node joins duplicate headers with commas. isIP rejects those, but
+  // accepts IPv6 zone IDs, which have no place in a public client address.
+  if (ip && !ip.includes('%') && isIP(ip)) {
+    return rateLimit.ipKeyGenerator(ip);
+  }
+
+  // No usable address. Keep charging the request without letting a
+  // changing proxy or a caller-supplied forwarding chain split the budget.
+  return 'render:unknown';
+}
+
 const build = (prefix, options) => config.rateLimitEnabled
   ? rateLimit({
       standardHeaders: true,
       legacyHeaders: false,
-      store: buildStore(prefix),
+      store: prefix === null ? undefined : buildStore(prefix),
+      ...(config.RENDER_CF_RATE_LIMIT === 'true' && { keyGenerator: renderKey }),
       ...options
     })
   : noLimit;
@@ -116,10 +132,14 @@ const signupLimiter = build('rl:signup:', {
   message: { error: 'TOO_MANY_ATTEMPTS' }
 });
 
-const apiLimiter = build('rl:api:', {
+const apiOptions = {
   windowMs,
   max: config.API_RATE_LIMIT_MAX,
   message: { error: 'TOO_MANY_REQUESTS' }
-});
+};
 
-module.exports = { authLimiter, apiLimiter, signupLimiter };
+const apiLimiter = build('rl:api:', apiOptions);
+// No Redis prefix here. Each process counts its own probes in memory.
+const healthLimiter = build(null, apiOptions);
+
+module.exports = { authLimiter, apiLimiter, signupLimiter, healthLimiter };

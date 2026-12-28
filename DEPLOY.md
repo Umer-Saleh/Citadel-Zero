@@ -1,12 +1,22 @@
 # Deploying the public demo
 
-How to put Citadel Zero on a single Ubuntu VPS behind HTTPS, as a demo
-instance that wipes itself nightly.
+This guide covers a standalone Ubuntu VPS and the separate hosted demo
+reset. The hosted reset is disabled. Use invented credentials only.
+Ending a demo session does not remove encrypted data from the server.
 
-**This deployment is a portfolio demo, not a service.** It advertises that on
-every screen, gives each visitor a private throwaway vault rather than a shared
-account, and deletes every account once a day. Nothing here is suitable for real credentials, and the
-[README's accepted limitations](README.md#accepted-limitations) say why.
+**Docker operators:** A full production Compose startup includes the
+destructive nightly scheduler. For a fresh stack without scheduling, target
+only caddy and its dependencies. Check for existing wipe services first.
+The commands below that start all services assume a separately approved
+nightly wipe. Update the banner, About panel and README to describe the
+verified retention policy when changing scheduler state.
+
+**Coordinate the API and web release.** KDF and recovery lookups now use
+POST with a JSON email field. Older bundles send GET requests and will
+fail against the new API. Use a maintenance window, release the matching
+pair and refresh open tabs. Roll both components back together. The
+migration service uses a separate image with a lockfile-installed CLI.
+Rebuild it alongside the API when updating the stack.
 
 Local development is unaffected by everything in this file — `docker-compose.yml`
 still works exactly as the README describes.
@@ -508,6 +518,62 @@ per request. Cap it before it matters:
 
 ## 6. The nightly wipe
 
+### GitHub Actions with Neon
+
+Use one scheduler per database. For the hosted demo,
+[`reset-demo.yml`](.github/workflows/reset-demo.yml) schedules the existing
+wipe at 03:00 UTC. It deletes **every account** and the associated vault
+data. It does not reseed. Keep the Docker scheduler below for a separate
+Docker deployment.
+
+The job runs only on `main` in `Umer-Saleh/Citadel-Zero`, on the first
+attempt of a scheduled run. There is no manual trigger. Merging the file
+alone leaves the reset disabled.
+
+Before enabling it, verify the isolated demo branch in Neon and configure
+the following under **Settings → Secrets and variables → Actions**:
+
+| Name | Type | Value |
+|---|---|---|
+| `DEMO_RESET_HOST` | Variable | Direct hostname copied from the verified demo branch, without a port. |
+| `DEMO_RESET_DATABASE_URL` | Secret | Direct connection for `citadel_app` on `neondb`. Use only `?sslmode=verify-full` after the database name. |
+| `DEMO_RESET_PING_URL` | Secret | The Healthchecks.io check's HTTPS UUID ping URL, without a suffix or query string. |
+| `DEMO_RESET_ENABLED` | Variable | Set to `true` last, after verifying the target. Set to `false` to skip future runs. |
+
+Keep the API on its pooled connection. Neon's transaction pooler cannot
+hold the session advisory lock used by the wipe. The preflight compares
+the secret against the separately configured hostname before connecting.
+It cannot tell whether the operator picked the right branch for both.
+
+Check **Actions → Nightly demo reset** for a completed reset step and
+`[wipe] complete` in the logs. A skipped job does not count. GitHub can
+delay or drop scheduled events and can disable public repository schedules
+after 60 days of inactivity. A failed-run notification cannot catch a run
+that never started.
+
+#### Missed resets
+
+Create one [Healthchecks.io cron check](https://healthchecks.io/docs/configuring_checks/)
+for `0 3 * * *` in UTC with a 60-minute grace period. Choose **Only POST**
+and attach an email notification. Test delivery and confirm the check is
+active before relying on it. Keep the ping URL private. Anyone with it
+can report a successful run.
+
+The last step sends an empty POST to the base URL after a successful
+wipe, or to `/fail` if the wipe failed or an earlier step prevented it
+from running. A missing or cancelled job sends nothing. If no success
+arrives by 04:00 UTC, the active check should alert even if GitHub
+never started the workflow. Pause the check during planned downtime.
+
+If only reporting failed, the wipe may already have completed. Compare
+the reset step with the check's ping history before doing anything else.
+Only the ping is retried. Never rerun a wipe to clear a monitoring alert.
+
+If a run is missing, check the schedule and the enable flag before
+considering a late wipe. A late wipe would also delete new accounts.
+
+### Docker Compose
+
 The `wipe` container sleeps until `WIPE_HOUR_UTC` (default 03:00) and deletes
 every account. A single `DELETE FROM users` clears everything because all three
 child tables cascade — which also means it runs under the same least-privilege
@@ -654,6 +720,13 @@ the tighter of them governed both. Signup is still the most expensive request
 the API serves, at two 64 MiB Argon2 operations, so it is bounded rather than
 open.
 
+In demo mode each API process admits a burst of 120 units and refills
+eight per minute. Auth, account and user requests cost two units, other
+requests one. Health reads bypass this budget. Expensive authentication
+handlers share two slots. Capacity refusals include Retry-After. Watch
+actual command, storage and transfer usage. Restarts refill the budget
+and multiple instances multiply it.
+
 If the demo feels sluggish under attention, raise the box before raising either
 limit.
 
@@ -672,8 +745,7 @@ rejected request rather than a slow one.
   put another proxy in front of Caddy, its own body limit must be at least this.
 - **A vault holds at most 1,000 items per user** (`MAX_ITEMS_PER_USER` in
   `Server/src/services/vaultService.js`). Creating the 1,001st is refused. This
-  is a storage bound, not a rate limit, and the nightly wipe resets it along
-  with everything else.
+  caps one vault. Accounts accumulate until a reset actually succeeds.
 
 ---
 
@@ -682,7 +754,7 @@ rejected request rather than a slow one.
 Stated plainly, because a runbook that implies everything is covered is worse
 than one that does not.
 
-- **Rate limits are per IP.** Redis keeps the counters across API restarts and
+- **Visitor rate limits are per IP.** Redis keeps the counters across API restarts and
   shares them across instances — not across a Redis restart, since it runs
   without persistence — and it does not help against a distributed source. Anyone
   with a proxy pool gets a multiple of the budget.
@@ -695,17 +767,14 @@ than one that does not.
   `/api/account/recovery-material` returns 409 `RECOVERY_UNAVAILABLE` so the
   user is told at the start of the flow rather than after typing a key that
   cannot work. The master password still opens those vaults; issuing a new kit
-  from Settings restores recovery. This self-heals here within a day, because
-  the nightly wipe deletes every account and any vault provisioned afterwards
-  always has a verifier.
-- **Anyone can create demo vaults, and only an IP-keyed limit bounds it.** Each
+  from Settings restores recovery. New vaults include a verifier.
+- **Anyone can create demo vaults within the shared and per-IP limits.** Each
   one costs two Argon2id derivations in the visitor's browser and three 64 MiB
   Argon2 operations on the API. Signup has its own counter — `signupLimiter`,
   not `authLimiter` — measured in accounts rather than requests, so
   `SIGNUP_RATE_LIMIT_MAX` is the number of vaults one address may create per
-  window. It keys on the address like every other limit here, so a proxy pool
-  gets a multiple of the budget. The nightly wipe bounds how long they
-  accumulate. Per-visitor quotas are the proper fix and are not implemented yet.
+  window. Multiple addresses can consume the shared budget, leaving less
+  capacity for other visitors. Per-visitor quotas are not implemented.
 - **The CSP allows a WebAssembly compile and inline style attributes.**
   `'wasm-unsafe-eval'` is what lets hash-wasm derive an Argon2id key at all, and
   `style-src-attr 'unsafe-inline'` is what lets React's `style={{}}` props
@@ -735,4 +804,4 @@ than one that does not.
   A real deployment would use `dm-crypt` swap with a random key at boot, or no
   swap and more RAM.
 - **There is no offsite backup.** The `pg_dump` above writes to the same disk.
-  For a demo that deletes itself nightly this is deliberate, not an oversight.
+  This disposable demo has no guaranteed recovery point.

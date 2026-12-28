@@ -40,8 +40,8 @@ test('kdf-params returns salt and params for a known user', async () => {
   await request(app).post('/api/auth/signup').send(payload);
 
   const res = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: payload.email });
+    .post('/api/user/kdf-params')
+    .send({ email: payload.email });
 
   assert.strictEqual(res.status, 200);
   assert.strictEqual(res.body.kdfSalt, payload.kdfSalt);
@@ -50,8 +50,8 @@ test('kdf-params returns salt and params for a known user', async () => {
 
 test('kdf-params returns 404 for an unknown user', async () => {
   const res = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: 'nobody@nowhere.com' });
+    .post('/api/user/kdf-params')
+    .send({ email: 'nobody@nowhere.com' });
 
   assert.strictEqual(res.status, 404);
 });

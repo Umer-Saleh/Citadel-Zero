@@ -158,6 +158,7 @@ describe('VAULT_FULL', () => {
 describe('codes that were inconsistent across screens', () => {
   test.each([
     'TOO_MANY_ATTEMPTS',
+    'DEMO_BUSY',
     'VALIDATION_FAILED',
     'NETWORK_ERROR'
   ])('%s reads the same wherever it is raised', (code) => {

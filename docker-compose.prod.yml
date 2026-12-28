@@ -103,7 +103,9 @@ services:
   # MIGRATIONS — one shot, then grants
   # ---------------------------------------------------------------
   migrate:
-    build: ./Server
+    build:
+      context: ./Server
+      target: migrate
     restart: "no"
     environment:
       # As the SUPERUSER. Migrations issue DDL, which is precisely
@@ -119,7 +121,7 @@ services:
     # idempotent so this is safe on every deploy. A new table is NOT
     # picked up by itself: grant-app-role.sql names each table, so a
     # migration that adds one must add it there too.
-    command: sh -c "npx node-pg-migrate up -m migrations && node scripts/apply-grants.js"
+    command: sh -c "./node_modules/.bin/node-pg-migrate up -m migrations && node scripts/apply-grants.js"
     mem_limit: 256m
 
   # ---------------------------------------------------------------

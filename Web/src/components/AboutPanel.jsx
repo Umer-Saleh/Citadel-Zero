@@ -52,7 +52,7 @@ import { Icon } from './Icon';
  * toggle, and two shut drawers in a row read as a debug section.
  *
  * Gated on DEMO_MODE like StoredMaterial, and for the same reason
- * plus one of its own: "wiped nightly" is false on a self-hosted
+ * plus one of its own: the demo warning is irrelevant on a self-hosted
  * instance, and "the panel below" would point at nothing, since
  * StoredMaterial renders null there. Somebody running their own copy
  * does not need to be told what they installed. VITE_DEMO_MODE is a
@@ -150,8 +150,8 @@ export function AboutPanel() {
         textWrap: 'pretty'
       }}>
         <p style={{ margin: 0 }}>
-          This is a working password manager, running for real. Every vault here is
-          wiped nightly, so treat it as a sandbox.
+          Use invented data only. Automatic resets are off. Closing this page
+          does not delete the encrypted data on the server.
         </p>
 
         <p style={{ margin: 0 }}>

@@ -83,8 +83,8 @@ test('upgrading preserves vault access with the same password', async () => {
 
   // Same password, but the client must now derive with the new params.
   const params = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: EMAIL });
+    .post('/api/user/kdf-params')
+    .send({ email: EMAIL });
 
   assert.deepStrictEqual(params.body.kdfParams, STRONGER, 'parameters were not raised');
 
@@ -163,8 +163,8 @@ test('a downgrade is rejected', async () => {
 
   // The account must be unchanged.
   const params = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: EMAIL });
+    .post('/api/user/kdf-params')
+    .send({ email: EMAIL });
 
   assert.deepStrictEqual(params.body.kdfParams, DEFAULT_KDF_PARAMS);
 });

@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:pages": "node build-pages.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run"

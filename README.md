@@ -10,9 +10,8 @@ a single stored credential.
 > **Live demo: [https://citadelzero.site](https://citadelzero.site)**
 >
 > **This is a public demo, not a service. Do not store real credentials there.**
-> **The entire database is deleted every day at 03:00 UTC**, and any vault you
-> create is gone with it. There is no shared account: each visitor provisions a
-> private throwaway vault in their own browser.
+> Automatic resets are off. Encrypted data may remain on the server.
+> Each visitor can create a private throwaway vault in their own browser.
 
 React · Node.js · Express · PostgreSQL · Argon2id · AES-256-GCM · Docker
 
@@ -467,9 +466,7 @@ a threat model.
   server-side — deriving it needs the recovery key, which only the user holds.
   Recovery refuses them, and says so at the first step rather than after the key
   is typed. The master password still opens the vault, and issuing a new kit
-  from Settings restores recovery. On the public demo the exposure is at most a
-  day: the nightly wipe deletes every account, and any vault provisioned
-  afterwards is created with a verifier.
+  from Settings restores recovery. New vaults include a verifier.
 - **A malicious server operator can still take the password.** The server
   delivers the JavaScript that runs the crypto, so whoever controls it — or an
   attacker who can modify traffic — can ship a client that sends the master
@@ -540,22 +537,16 @@ The public demo deployment ([DEPLOY.md](DEPLOY.md)) adds five of its own:
   it means account creation is open to anyone who clicks, repeatedly. Signup has
   its own rate-limit bucket, separate from the auth one and measured in accounts
   rather than requests: `SIGNUP_RATE_LIMIT_MAX` allows 20 per IP per 15 minutes
-  by default, and is tunable per deployment. That plus the nightly wipe is all
-  that bounds it. The bucket keys on the address like every other limit here, so
-  a proxy pool still gets a multiple of the budget; true per-visitor quotas are
-  the fix and are not implemented yet.
-- **A demo vault's password is kept in `sessionStorage`.** The browser
-  generates a random 160-bit master password for each demo vault and stores it,
-  with the demo email, in `sessionStorage` for the life of the tab, so a page
-  refresh can offer to reopen the vault instead of stranding it. Any script
-  running on the page can read it while the tab is open. Ordinary accounts never
-  do this — their password is never persisted — and the demo vault holds only
-  invented entries.
-- **Everything on the demo is deleted nightly.** Every account, demo vault and
-  item is gone at 03:00 UTC, and nothing is recreated afterwards — the database
-  is simply empty until the next visitor provisions a vault. This is the price
-  of letting strangers sign up on a box that must not accumulate other people's
-  data, and the banner says so before anyone types anything.
+  by default, and is tunable per deployment.
+  The demo also limits aggregate traffic and concurrent authentication work
+  per process. These limits reset on restart and cannot guarantee a monthly
+  spending or storage ceiling.
+- **A generated demo vault lasts for one unlocked session.** The browser
+  uses the generated credentials for signup and login without saving them
+  in browser storage. Locking or refreshing ends access to that vault.
+- **Automatic resets are off.** Ending access does not delete the account
+  or its encrypted items. Use only invented data. A future scheduled reset
+  may run late or be missed. See [deployment notes](DEPLOY.md).
 - **The demo exposes the caller's own stored rows** at
   `/api/demo/stored-material`, so a reviewer can see the ciphertext beside the
   plaintext without a psql prompt. It requires authentication and is scoped to
@@ -767,7 +758,7 @@ possession of a key that exists in neither the database nor the server.
 |---|---|---|---|
 | `GET` | `/api/health` | — | Liveness check |
 | `POST` | `/api/auth/signup` | — | Register; accepts auth hash, salt, params, and both DEK wrappers |
-| `GET` | `/api/user/kdf-params` | — | Salt, KDF params, and whether 2FA is on — all needed before login |
+| `POST` | `/api/user/kdf-params` | — | Salt, KDF params, and whether 2FA is on — all needed before login |
 | `POST` | `/api/auth/login` | — | Verifies auth hash and any TOTP code; returns a token pair, the wrapped DEK, and any KDF upgrade signal |
 | `POST` | `/api/auth/refresh` | — | Exchanges a refresh token for a new pair |
 | `POST` | `/api/auth/logout` | — | Revokes the session family |
@@ -777,7 +768,7 @@ possession of a key that exists in neither the database nor the server.
 | `DELETE` | `/api/vault/:id` | Bearer | Delete an item |
 | `POST` | `/api/account/password` | Bearer | Change the master password; re-wraps the DEK |
 | `POST` | `/api/account/kdf-upgrade` | Bearer | Raise KDF parameters; re-wraps the DEK |
-| `GET` | `/api/account/recovery-material` | — | Recovery salt and wrapper |
+| `POST` | `/api/account/recovery-material` | — | Recovery salt and wrapper |
 | `POST` | `/api/account/recover` | — | Complete recovery with a new password |
 | `POST` | `/api/account/recovery-kit` | Bearer | Issue a new recovery kit; requires the master password |
 | `POST` | `/api/account/totp/begin` | Bearer | Issue a TOTP secret and QR URI |

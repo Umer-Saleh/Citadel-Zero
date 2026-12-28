@@ -22,7 +22,17 @@ RUN npm ci --omit=dev
 
 # ---------------------------------------------------------------
 
-FROM node:24-alpine
+# Only the one-shot migration job needs the CLI. Install its locked
+# version here so database startup never has to fetch an executable.
+FROM node:24-alpine AS migrate
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --include=dev --ignore-scripts --no-audit --no-fund
+COPY migrations ./migrations
+COPY scripts/apply-grants.js ./scripts/
+USER node
+
+FROM node:24-alpine AS runtime
 
 WORKDIR /app
 
@@ -36,12 +46,7 @@ COPY --chown=node:node package*.json ./
 COPY --chown=node:node src ./src
 COPY --chown=node:node migrations ./migrations
 
-# Operational scripts. Compose runs three of them from this image: the
-# grant step after migrations, the nightly wipe, and the no-op seed.
-# They need this image's node_modules — pg — not the crypto layer or
-# argon2. The rest are development tools that ride along. None is
-# reachable from the running server, which only ever executes
-# src/server.js.
+# The scheduled cleanup and the no-op seed use the runtime image.
 COPY --chown=node:node scripts ./scripts
 
 ENV NODE_ENV=production

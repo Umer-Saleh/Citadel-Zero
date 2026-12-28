@@ -181,9 +181,7 @@ describe('a vault that has been opened before', () => {
     expect(pixReact).not.toHaveBeenCalledWith('firstUnlock');
   });
 
-  test('resuming a demo vault is a returning unlock', () => {
-    // resumeDemo reopens a vault provisioned earlier in this tab and
-    // deliberately does not report a fresh one.
+  test('an ordinary sign-in is a returning unlock', () => {
     mountLocked();
     unlock();
 

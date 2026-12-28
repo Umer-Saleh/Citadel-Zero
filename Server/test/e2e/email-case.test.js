@@ -143,8 +143,8 @@ test('kdf-params finds the account under a different casing', async () => {
   const payload = await signUpUpper();
 
   const res = await request(app)
-    .get('/api/user/kdf-params')
-    .query({ email: LOWER });
+    .post('/api/user/kdf-params')
+    .send({ email: LOWER });
 
   assert.strictEqual(res.status, 200);
   // The same salt either way, or the client would derive a key that
@@ -159,8 +159,8 @@ test('recovery material is reachable under a different casing', async () => {
   await signUpUpper();
 
   const res = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: LOWER });
+    .post('/api/account/recovery-material')
+    .send({ email: LOWER });
 
   assert.strictEqual(res.status, 200);
   assert.ok(res.body.recoverySalt, 'expected recovery material');
@@ -170,8 +170,8 @@ test('recovery material is still 404 for an unknown address', async () => {
   await signUpUpper();
 
   const res = await request(app)
-    .get('/api/account/recovery-material')
-    .query({ email: 'nobody@example.com' });
+    .post('/api/account/recovery-material')
+    .send({ email: 'nobody@example.com' });
 
   assert.strictEqual(res.status, 404);
 });

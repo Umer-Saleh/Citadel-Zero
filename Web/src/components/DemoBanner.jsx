@@ -16,15 +16,9 @@ import { DEMO_MODE } from '../lib/demo';
  * nothing and is byte-identical to before.
  */
 
-// sessionStorage, deliberately, not localStorage. Dismissing should
-// last for the visit, not forever — a reviewer who comes back a week
-// later should be told again that this thing wipes itself nightly.
-const DISMISS_KEY = 'cz.demo.banner.dismissed';
-
+// Each new page should show the current retention warning.
 export function DemoBanner() {
-  const [dismissed, setDismissed] = useState(
-    () => DEMO_MODE && sessionStorage.getItem(DISMISS_KEY) === '1'
-  );
+  const [dismissed, setDismissed] = useState(false);
 
   const visible = DEMO_MODE && !dismissed;
 
@@ -132,18 +126,14 @@ export function DemoBanner() {
           font: "500 11px 'Geist Mono', monospace",
           letterSpacing: '.08em', opacity: .92
         }}>
-          THE ENTIRE DATABASE IS DELETED EVERY DAY AT 03:00 UTC ·
-          ANY VAULT YOU CREATE WILL BE GONE
+          AUTOMATIC RESETS ARE OFF · DATA MAY REMAIN ON THE SERVER
         </span>
       </div>
 
       <div className="vk-r-hide-sm" style={{ flex: 1 }} />
 
       <button
-        onClick={() => {
-          sessionStorage.setItem(DISMISS_KEY, '1');
-          setDismissed(true);
-        }}
+        onClick={() => setDismissed(true)}
         aria-label="Dismiss demo warning"
         className="vk-r-touch"
         style={{

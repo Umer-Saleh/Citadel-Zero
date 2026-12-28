@@ -5,7 +5,14 @@
  * access token.
  */
 
+import { DEMO_MODE } from '../lib/demo';
+import { demoFetch } from './demoWait';
+
 const BASE = import.meta.env.VITE_API_URL || 'http://localhost:3000';
+
+function fetchApi(path, options) {
+  return DEMO_MODE ? demoFetch(BASE + path, options) : fetch(BASE + path, options);
+}
 
 // Both tokens live in memory only, like the DEK. localStorage would
 // survive a refresh — which is exactly what we don't want, since it
@@ -71,12 +78,16 @@ function refreshOnce() {
   refreshInFlight = (async () => {
     if (!refreshToken) throw new ApiError('NO_REFRESH_TOKEN', 401);
 
-    const res = await fetch(BASE + '/api/auth/refresh', {
+    const res = await fetchApi('/api/auth/refresh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken })
     });
 
+    // A capacity limit tells us nothing about the session's validity.
+    if (res.status === 429 || res.status === 503) {
+      throw new ApiError('DEMO_BUSY', res.status);
+    }
     if (!res.ok) throw new ApiError('SESSION_EXPIRED', 401);
 
     const data = await res.json();
@@ -108,7 +119,7 @@ async function send(method, path, body) {
 
   let res;
   try {
-    res = await fetch(BASE + path, {
+    res = await fetchApi(path, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined
@@ -193,7 +204,8 @@ async function request(method, path, body) {
       && refreshToken && !path.startsWith('/api/auth/')) {
     try {
       await refreshOnce();
-    } catch {
+    } catch (err) {
+      if (err?.code === 'DEMO_BUSY') throw err;
       // The refresh token is dead too — expired, revoked, or the
       // family was killed by reuse detection. Nothing left to try.
       clearToken();

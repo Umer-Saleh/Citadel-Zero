@@ -94,50 +94,6 @@ function newIdentity() {
 }
 
 // ---------------------------------------------------------------
-// SESSION STORAGE
-//
-// sessionStorage, not localStorage: a demo vault lives until the tab
-// closes and is deleted from the server nightly regardless. Persisting
-// it beyond the tab would outlive the account it points at.
-//
-// Every access is guarded. sessionStorage throws rather than returning
-// null in a locked-down browser, and a demo that cannot remember a
-// credential should still work, not crash on load.
-// ---------------------------------------------------------------
-const STORAGE_KEY = 'cz.demo.vault';
-
-export function saveDemoCredentials(credentials) {
-  try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(credentials));
-  } catch {
-    // Storage unavailable. The vault the visitor just provisioned
-    // still works for this page; they simply cannot resume it after a
-    // refresh, which is a smaller loss than failing the provision.
-  }
-}
-
-export function loadDemoCredentials() {
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed.email !== 'string' || typeof parsed.password !== 'string') {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function clearDemoCredentials() {
-  try {
-    sessionStorage.removeItem(STORAGE_KEY);
-  } catch { /* nothing to clear if storage is unavailable */ }
-}
-
-// ---------------------------------------------------------------
 // PROVISIONING
 // ---------------------------------------------------------------
 
@@ -156,8 +112,7 @@ export function clearDemoCredentials() {
  * @param login    (email, password) => Promise, puts the DEK in memory.
  * @param addItem  (data) => Promise, encrypts one item and stores it.
  *
- * @returns { email, password } — also written to sessionStorage, so a
- *          refresh can offer to resume rather than stranding the tab.
+ * Generated credentials stay local to this call.
  */
 export async function provisionDemoVault({ signup, login, addItem }) {
   const { email, password } = newIdentity();
@@ -171,7 +126,7 @@ export async function provisionDemoVault({ signup, login, addItem }) {
   // skip is an optimisation, not a requirement.
   const { kdfMaterial } = (await signup(email, password)) ?? {};
 
-  // Handing the material back skips the kdf-params GET that login
+  // Handing the material back skips the kdf-params lookup that login
   // would otherwise make. Those are the values the server stored a
   // moment ago — it persists them verbatim — so the request could only
   // ever return what we already have. The saving is not the round trip
@@ -190,69 +145,5 @@ export async function provisionDemoVault({ signup, login, addItem }) {
   // list.
   for (const item of DEMO_FIXTURES) {
     await addItem(item);
-  }
-
-  // Written last. If anything above threw, there are no credentials
-  // stored for a vault that may not exist or may be half-built.
-  saveDemoCredentials({ email, password });
-
-  return { email, password };
-}
-
-/**
- * Log back into a demo vault provisioned earlier in this tab.
- *
- * Separate from provisioning on purpose: resuming must never fall back
- * to creating. When the vault cannot be reopened this clears the stale
- * credentials and reports WHY, and the caller offers to provision a new
- * one. It does not do so itself, because that would put account
- * creation behind a code path the visitor did not aim at.
- *
- * @returns true      the vault was reopened
- *          'gone'    the account no longer exists, or was never stored
- *          'totp'    the visitor enabled 2FA and we cannot ask for a
- *                    code, so this vault is unreachable for good
- *
- *          Any other failure throws and is the caller's to report.
- *
- * The reason is returned rather than a bare boolean because the two
- * cases need different explanations and only one of them is the
- * nightly wipe. Telling a visitor their vault was deleted at 03:00
- * when they had in fact locked themselves out with an authenticator
- * would be false.
- */
-export async function resumeDemoVault({ login }) {
-  const credentials = loadDemoCredentials();
-  if (!credentials) return 'gone';
-
-  try {
-    await login(credentials.email, credentials.password);
-    return true;
-  } catch (err) {
-    // NOT_FOUND: the account was wiped. INVALID_CREDENTIALS: it was
-    // wiped and the address reused, or the password was rotated. Both
-    // mean the stored credentials are dead.
-    if (err.code === 'NOT_FOUND' || err.code === 'INVALID_CREDENTIALS') {
-      clearDemoCredentials();
-      return 'gone';
-    }
-
-    // The visitor turned on 2FA from Settings — which the demo keeps
-    // enabled on purpose, because exercising it is the point. login()
-    // throws this client-side, before deriving, once kdf-params
-    // reports totpEnabled and no code was supplied.
-    //
-    // There is no way back. The vault's password is 32 random
-    // characters generated during provisioning and never shown to
-    // anyone, so "log in again with your code" is not an option — and
-    // a visitor who scanned this vault with a throwaway authenticator
-    // usually cannot produce a code anyway. Clearing and explaining is
-    // the honest outcome; prompting would mostly fail after asking.
-    if (err.code === 'TOTP_REQUIRED') {
-      clearDemoCredentials();
-      return 'totp';
-    }
-
-    throw err;
   }
 }

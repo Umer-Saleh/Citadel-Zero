@@ -269,3 +269,17 @@ describe('a 401 that means a credential was wrong', () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+test.each([429, 503])('refresh capacity response %s preserves the session', async status => {
+  signedIn();
+  const calls = mockFetch(
+    jsonReply(401, { error: 'INVALID_TOKEN' }),
+    jsonReply(status, { error: 'DEMO_BUSY' }),
+    jsonReply(401, { error: 'INVALID_TOKEN' }),
+    refreshed(),
+    jsonReply(200, { items: [] })
+  );
+  await expect(api.get('/api/vault')).rejects.toMatchObject({ code: 'DEMO_BUSY', status });
+  expect(calls).toHaveLength(2);
+  await expect(api.get('/api/vault')).resolves.toEqual({ items: [] });
+});
