@@ -527,6 +527,7 @@ the following under **Settings → Secrets and variables → Actions**:
 |---|---|---|
 | `DEMO_RESET_HOST` | Variable | Direct hostname copied from the verified demo branch, without a port. |
 | `DEMO_RESET_DATABASE_URL` | Secret | Direct connection for `citadel_app` on `neondb`. Use only `?sslmode=verify-full` after the database name. |
+| `DEMO_RESET_PING_URL` | Secret | The Healthchecks.io check's HTTPS UUID ping URL, without a suffix or query string. |
 | `DEMO_RESET_ENABLED` | Variable | Set to `true` last, after verifying the target. Set to `false` to skip future runs. |
 
 Keep the API on its pooled connection. Neon's transaction pooler cannot
@@ -538,7 +539,26 @@ Check **Actions → Nightly demo reset** for a completed reset step and
 `[wipe] complete` in the logs. A skipped job does not count. GitHub can
 delay or drop scheduled events and can disable public repository schedules
 after 60 days of inactivity. A failed-run notification cannot catch a run
-that never started. Monitor the last successful reset independently.
+that never started.
+
+#### Missed resets
+
+Create one [Healthchecks.io cron check](https://healthchecks.io/docs/configuring_checks/)
+for `0 3 * * *` in UTC with a 60-minute grace period. Choose **Only POST**
+and attach an email notification. Test delivery and confirm the check is
+active before relying on it. Keep the ping URL private. Anyone with it
+can report a successful run.
+
+The last step sends an empty POST to the base URL after a successful
+wipe, or to `/fail` if the wipe failed or an earlier step prevented it
+from running. A missing or cancelled job sends nothing. If no success
+arrives by 04:00 UTC, the active check should alert even if GitHub
+never started the workflow. Pause the check during planned downtime.
+
+If only reporting failed, the wipe may already have completed. Compare
+the reset step with the check's ping history before doing anything else.
+Only the ping is retried. Never rerun a wipe to clear a monitoring alert.
+
 If a run is missing, check the schedule and the enable flag before
 considering a late wipe. A late wipe would also delete new accounts.
 

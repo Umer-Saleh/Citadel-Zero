@@ -39,6 +39,7 @@ jobs:
         run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
       - name: Reset the demo database
+        id: wipe
         env:
           DEMO_RESET_HOST: ${{ vars.DEMO_RESET_HOST }}
           DATABASE_URL: ${{ secrets.DEMO_RESET_DATABASE_URL }}
@@ -50,3 +51,12 @@ jobs:
             echo "::error::Demo reset failed. Check Neon connectivity, grants and cascade counts."
             exit 1
           fi
+
+      # Report the wipe's result even if the preflight or install failed.
+      # A missing run is detected by the independent schedule at Healthchecks.
+      - name: Report the reset result to Healthchecks.io
+        if: ${{ !cancelled() }}
+        env:
+          RESET_OUTCOME: ${{ steps.wipe.outcome }}
+          DEMO_RESET_PING_URL: ${{ secrets.DEMO_RESET_PING_URL }}
+        run: node scripts/report-demo-reset.js

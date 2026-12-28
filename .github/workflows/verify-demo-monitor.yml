@@ -1,0 +1,51 @@
+name: Verify demo reset monitoring
+
+# Temporary email test. Approve only the reviewed commit before pushing.
+# Pause the check afterwards if the nightly reset is still disabled.
+on:
+  push:
+    branches: [feature/free-tier-hosting]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'Umer-Saleh/Citadel-Zero' &&
+      github.ref == 'refs/heads/feature/free-tier-hosting' &&
+      github.event.deleted == false &&
+      github.run_attempt == '1' &&
+      github.sha == vars.DEMO_MONITOR_VERIFY_SHA &&
+      vars.DEMO_RESET_ENABLED != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: Server/scripts/report-demo-reset.js
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Simulate a failed reset
+        id: alert
+        env:
+          RESET_OUTCOME: failure
+          DEMO_RESET_PING_URL: ${{ secrets.DEMO_RESET_PING_URL }}
+        run: node Server/scripts/report-demo-reset.js
+
+      - name: Allow time for the alert email
+        run: sleep 60
+
+      # The first POST may have arrived even if its response was lost.
+      - name: Simulate recovery
+        if: ${{ !cancelled() && (steps.alert.outcome == 'success' || steps.alert.outcome == 'failure') }}
+        env:
+          RESET_OUTCOME: success
+          DEMO_RESET_PING_URL: ${{ secrets.DEMO_RESET_PING_URL }}
+        run: node Server/scripts/report-demo-reset.js
