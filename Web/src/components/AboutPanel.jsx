@@ -150,8 +150,9 @@ export function AboutPanel() {
         textWrap: 'pretty'
       }}>
         <p style={{ margin: 0 }}>
-          Use invented data only. Automatic resets are off. Closing this page
-          does not delete the encrypted data on the server.
+          Use invented data only. The daily reset is scheduled for 03:00 UTC.
+          It deletes all demo accounts and their encrypted vaults. Closing this
+          page does not delete your data. A reset can run late or be missed.
         </p>
 
         <p style={{ margin: 0 }}>

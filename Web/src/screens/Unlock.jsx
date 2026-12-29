@@ -270,7 +270,7 @@ export function Unlock({ onUnlocked, onGoSignup, onGoRecovery, onFreshVault, not
                 <span style={{ fontSize: 12, color: 'var(--muted)', textWrap: 'pretty' }}>
                   {demoBusy
                     ? 'Deriving a key with Argon2id and encrypting five example entries in this browser. The pause is the security working.'
-                    : 'Try five invented entries encrypted in your browser. Locking or reloading ends access to this demo vault. Its data may remain on the server.'}
+                    : 'Try five invented entries encrypted in your browser. Locking or reloading ends access to this vault. Its data stays on the server until a reset succeeds.'}
                 </span>
               </div>
             )}

@@ -10,7 +10,8 @@ a single stored credential.
 > **Live demo: [https://citadelzero.site](https://citadelzero.site)**
 >
 > **This is a public demo, not a service. Do not store real credentials there.**
-> Automatic resets are off. Encrypted data may remain on the server.
+> All demo accounts and vaults are scheduled for deletion daily at **03:00 UTC**.
+> Resets can run late or be missed.
 > Each visitor can create a private throwaway vault in their own browser.
 
 React · Node.js · Express · PostgreSQL · Argon2id · AES-256-GCM · Docker
@@ -544,9 +545,11 @@ The public demo deployment ([DEPLOY.md](DEPLOY.md)) adds five of its own:
 - **A generated demo vault lasts for one unlocked session.** The browser
   uses the generated credentials for signup and login without saving them
   in browser storage. Locking or refreshing ends access to that vault.
-- **Automatic resets are off.** Ending access does not delete the account
-  or its encrypted items. Use only invented data. A future scheduled reset
-  may run late or be missed. See [deployment notes](DEPLOY.md).
+- **Daily demo reset at 03:00 UTC.** Each successful reset deletes all accounts
+  and associated vault data from the live demo database. Locking the vault or
+  closing the page does not delete server data. Scheduled runs can be delayed
+  or missed, and backups may retain earlier data. Use only invented data.
+  See [deployment notes](DEPLOY.md).
 - **The demo exposes the caller's own stored rows** at
   `/api/demo/stored-material`, so a reviewer can see the ciphertext beside the
   plaintext without a psql prompt. It requires authentication and is scoped to

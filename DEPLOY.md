@@ -1,8 +1,9 @@
 # Deploying the public demo
 
 This guide covers a standalone Ubuntu VPS and the separate hosted demo
-reset. The hosted reset is disabled. Use invented credentials only.
-Ending a demo session does not remove encrypted data from the server.
+reset. The hosted demo schedules deletion of all accounts and vault data
+at 03:00 UTC daily. A run can be delayed or missed. Use invented credentials
+only. Ending a demo session does not remove encrypted data from the server.
 
 **Docker operators:** A full production Compose startup includes the
 destructive nightly scheduler. For a fresh stack without scheduling, target
