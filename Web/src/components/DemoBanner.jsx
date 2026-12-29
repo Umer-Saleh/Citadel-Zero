@@ -126,7 +126,7 @@ export function DemoBanner() {
           font: "500 11px 'Geist Mono', monospace",
           letterSpacing: '.08em', opacity: .92
         }}>
-          AUTOMATIC RESETS ARE OFF · DATA MAY REMAIN ON THE SERVER
+          ALL ACCOUNTS AND VAULTS SCHEDULED FOR DELETION DAILY AT 03:00 UTC · TIMING MAY VARY
         </span>
       </div>
 
